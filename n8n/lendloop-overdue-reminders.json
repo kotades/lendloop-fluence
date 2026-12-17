@@ -1,0 +1,102 @@
+{
+  "name": "LendLoop — Daily Overdue Loan Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 9 * * *" }]
+        }
+      },
+      "id": "daily_schedule",
+      "name": "Daily 09:00 UTC Cron",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 280]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WEBHOOK_SECRET env var is required');\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.GET:/api/loans/overdue`, 'utf8').digest('hex');\nreturn [{ json: { ts, sig } }];"
+      },
+      "id": "sign_overdue_fetch",
+      "name": "Sign Overdue Loans Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 280]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.LENDLOOP_APP_URL }}/api/loans/overdue",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-LendLoop-Signature", "value": "={{ $json.sig }}" },
+            { "name": "X-LendLoop-Timestamp", "value": "={{ $json.ts }}" }
+          ]
+        }
+      },
+      "id": "fetch_overdue_loans",
+      "name": "Fetch Overdue Loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [650, 280],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nconst payload = $input.first().json;\nconst loans = payload.loans || [];\nconst today = payload.checkedAt || new Date().toISOString().slice(0, 10);\n\nreturn loans.map((loan) => {\n  const idempotencyKey = `overdue:${loan.loanId}:${today}`;\n  const body = JSON.stringify({\n    idempotencyKey,\n    loanId: loan.loanId,\n    eventType: 'overdue_reminder',\n    status: 'sent',\n    summary: `Overdue reminder sent to ${loan.borrowerName} (due ${loan.dueDate})`,\n    channel: 'mock_log'\n  });\n  const ts = String(Math.floor(Date.now() / 1000));\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${body}`, 'utf8').digest('hex');\n  return { json: { body, ts, sig, loanId: loan.loanId } };\n});"
+      },
+      "id": "fanout_and_sign_reminders",
+      "name": "Build Reminder & Sign Idempotent Write-Back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [890, 280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.LENDLOOP_APP_URL }}/api/webhooks/n8n",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-LendLoop-Signature", "value": "={{ $json.sig }}" },
+            { "name": "X-LendLoop-Timestamp", "value": "={{ $json.ts }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.body }}"
+      },
+      "id": "writeback_overdue_status",
+      "name": "Write Reminder Status Back (Idempotent)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 280],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Daily 09:00 UTC Cron": {
+      "main": [[{ "node": "Sign Overdue Loans Query", "type": "main", "index": 0 }]]
+    },
+    "Sign Overdue Loans Query": {
+      "main": [[{ "node": "Fetch Overdue Loans", "type": "main", "index": 0 }]]
+    },
+    "Fetch Overdue Loans": {
+      "main": [[{ "node": "Build Reminder & Sign Idempotent Write-Back", "type": "main", "index": 0 }]]
+    },
+    "Build Reminder & Sign Idempotent Write-Back": {
+      "main": [[{ "node": "Write Reminder Status Back (Idempotent)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloop-error-handler"
+  },
+  "pinData": {}
+}

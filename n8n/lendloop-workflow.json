@@ -1,0 +1,81 @@
+{
+  "name": "LendLoop — Request & Status Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request-events",
+        "responseMode": "lastNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook_request_event",
+      "name": "LendLoop Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 280]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) throw new Error('LENDLOOP_WEBHOOK_SECRET env var is missing in n8n');\n\nconst headers = item.json.headers || {};\nconst sig = (headers['x-lendloop-signature'] || headers['X-LendLoop-Signature'] || '').replace(/^sha256=/, '');\nconst ts = headers['x-lendloop-timestamp'] || headers['X-LendLoop-Timestamp'] || '';\nconst rawBody = typeof item.json.rawBody === 'string' ? item.json.rawBody : JSON.stringify(item.json.body || item.json);\n\nconst now = Math.floor(Date.now() / 1000);\nif (!ts || Math.abs(now - Number(ts)) > 300) {\n  throw new Error('Rejected webhook: timestamp outside 5m replay window');\n}\n\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`, 'utf8').digest('hex');\nconst a = Buffer.from(expected, 'hex');\nconst b = Buffer.from(sig, 'hex');\nif (a.length === 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {\n  throw new Error('Rejected webhook: invalid HMAC-SHA256 signature');\n}\n\nconst payload = item.json.body || JSON.parse(rawBody);\nreturn [{ json: {\n  eventType: payload.eventType,\n  idempotencyKey: payload.idempotencyKey,\n  loanId: payload.loanId,\n  toolName: payload.toolName,\n  status: payload.status,\n  startDate: payload.startDate,\n  endDate: payload.endDate,\n  recipientName: payload.recipientName\n}}];"
+      },
+      "id": "verify_hmac_inbound",
+      "name": "Verify X-LendLoop-Signature (HMAC)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 280]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst messages = {\n  'loan.requested': `New borrow request for ${d.toolName} (${d.startDate} to ${d.endDate}) — notify ${d.recipientName}`,\n  'loan.approved': `Borrow request approved for ${d.toolName} (${d.startDate} to ${d.endDate}) — notify ${d.recipientName}`,\n  'loan.declined': `Borrow request declined for ${d.toolName} — notify ${d.recipientName}`,\n  'loan.returned': `${d.toolName} marked returned — notify ${d.recipientName}`\n};\nconst summary = messages[d.eventType] || `Loan update (${d.status}) for ${d.toolName}`;\n\nconst writebackBody = JSON.stringify({\n  idempotencyKey: `notify:${d.idempotencyKey}`,\n  loanId: d.loanId,\n  eventType: d.eventType === 'loan.requested' ? 'request_notification' : 'status_notification',\n  status: 'sent',\n  summary,\n  channel: 'mock_log'\n});\n\nconst crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${writebackBody}`, 'utf8').digest('hex');\n\nreturn [{ json: { writebackBody, ts, sig, summary } }];"
+      },
+      "id": "prepare_minimal_notification",
+      "name": "Format Minimal Notification & Sign Writeback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.LENDLOOP_APP_URL }}/api/webhooks/n8n",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-LendLoop-Signature", "value": "={{ $json.sig }}" },
+            { "name": "X-LendLoop-Timestamp", "value": "={{ $json.ts }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.writebackBody }}"
+      },
+      "id": "post_writeback",
+      "name": "Idempotent Write-Back to LendLoop",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [980, 280],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "LendLoop Webhook Trigger": {
+      "main": [[{ "node": "Verify X-LendLoop-Signature (HMAC)", "type": "main", "index": 0 }]]
+    },
+    "Verify X-LendLoop-Signature (HMAC)": {
+      "main": [[{ "node": "Format Minimal Notification & Sign Writeback", "type": "main", "index": 0 }]]
+    },
+    "Format Minimal Notification & Sign Writeback": {
+      "main": [[{ "node": "Idempotent Write-Back to LendLoop", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloop-error-handler"
+  },
+  "pinData": {}
+}
