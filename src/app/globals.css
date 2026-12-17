@@ -1,13 +1,143 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-display: var(--font-display), "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-sans), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
 :root {
   color-scheme: light;
+  --bg-canvas: #f7f4ee;
+  --bg-surface: #ffffff;
+  --bg-recessed: #efeae0;
+  --bg-ink: #161412;
+
+  --fg-primary: #161412;
+  --fg-secondary: #4a453e;
+  --fg-muted: #625b52;
+
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-soft: #fef3c7;
+
+  --success: #047857;
+  --success-soft: #ecfdf5;
+
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+
+  --border-subtle: #e4ddd0;
+  --border-strong: #c9bfae;
+
+  --ease-out-workshop: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-workshop: 0 1px 2px rgba(22, 20, 18, 0.04), 0 14px 32px -14px rgba(22, 20, 18, 0.08);
+  --shadow-workshop-lifted: 0 4px 10px rgba(22, 20, 18, 0.06), 0 20px 42px -16px rgba(180, 83, 9, 0.14);
 }
 
 body {
-  background-color: #faf8f4;
-  color: #1c1917;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile button press and crisp focus ring */
+.btn-tactile {
+  transition:
+    transform 160ms var(--ease-out-workshop),
+    background-color 180ms var(--ease-out-workshop),
+    border-color 180ms var(--ease-out-workshop),
+    color 180ms var(--ease-out-workshop),
+    box-shadow 180ms var(--ease-out-workshop);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn-tactile:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Compositor-only staggered reveal */
+@keyframes workshopEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.workshop-enter {
+  animation: workshopEnter 280ms var(--ease-out-workshop) both;
+}
+
+/* Compositor-only modal entrance */
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-pop {
+  animation: modalPop 210ms var(--ease-out-workshop) both;
+}
+
+/* Gated desktop hover lift — never triggers on touch */
+.card-workshop {
+  box-shadow: var(--shadow-workshop);
+  transition:
+    transform 210ms var(--ease-out-workshop),
+    box-shadow 210ms var(--ease-out-workshop),
+    border-color 210ms var(--ease-out-workshop);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-workshop:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-workshop-lifted);
+    border-color: var(--border-strong);
+  }
+}
+
+/* Subtle architectural blueprint dot-grid on recessed strips */
+.workshop-grid-bg {
+  background-image: radial-gradient(circle, rgba(22, 20, 18, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
